@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NO3RR-AI Lab | 基于人工智能的电催化硝酸盐还原实验数据提取与交互式比较平台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230284c7'/%3E%3Ccircle cx='16' cy='10' r='3.2' fill='%23fff'/%3E%3Ccircle cx='10' cy='21' r='3.2' fill='%2334d399'/%3E%3Ccircle cx='22' cy='21' r='3.2' fill='%23fbbf24'/%3E%3Cpath d='M16 13L11.5 19M16 13L20.5 19M13 21H19' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script src="./vendor/chart.umd.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js';document.head.appendChild(s);"></script>
+  <script src="./vendor/pdf.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';document.head.appendChild(s);"></script>
+</head>
+<body>
+  <!-- 顶部导航栏 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+            <circle cx="16" cy="16" r="13" stroke="currentColor" stroke-width="2.2" opacity="0.35"/>
+            <circle cx="16" cy="9" r="3.2" fill="currentColor"/>
+            <circle cx="9.5" cy="20.5" r="3.2" fill="#10b981"/>
+            <circle cx="22.5" cy="20.5" r="3.2" fill="#f59e0b"/>
+            <path d="M16 12.2L11.2 18.2M16 12.2L20.8 18.2M12.7 20.5H19.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">NO3RR-AI Lab</h1>
+          <p class="brand-subtitle">电催化硝酸盐还原实验数据提取、原文溯源与交互式比较平台</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btnOneClickDemo" class="btn btn-primary btn-sm" title="自动体验：示例提取 → 入库对比">🎯 一键演示</button>
+        <span id="engineBadge" class="badge badge-info">本地 NLP 引擎（离线免 Key）</span>
+        <button id="btnOpenApiModal" class="btn btn-outline btn-sm">配置 LLM API</button>
+        <button id="btnToggleTheme" class="btn btn-outline btn-sm" title="切换浅色/深色主题">🌙 深色</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- 紧凑关键指标概览卡片（把空间优先留给文献和数据） -->
+    <section class="kpi-grid" aria-label="数据集概览">
+      <div class="kpi-card kpi-card-blue">
+        <span class="kpi-label">收录实验条目</span>
+        <strong id="kpiTotal" class="kpi-value">0</strong>
+        <span class="kpi-sub">本地存储，支持溯源核查</span>
+      </div>
+      <div class="kpi-card kpi-card-primary">
+        <span class="kpi-label">最高氨法拉第效率 (FE)</span>
+        <strong id="kpiMaxFE" class="kpi-value text-primary">0%</strong>
+        <span id="kpiMaxFECat" class="kpi-sub">-</span>
+      </div>
+      <div class="kpi-card kpi-card-success">
+        <span class="kpi-label">最高面积氨产率</span>
+        <strong id="kpiMaxYield" class="kpi-value text-success">0</strong>
+        <span id="kpiMaxYieldCat" class="kpi-sub">mg h⁻¹ cm⁻²</span>
+      </div>
+      <div class="kpi-card kpi-card-accent">
+        <span class="kpi-label">当前对比篮</span>
+        <strong id="kpiSelected" class="kpi-value text-accent">0 / 5</strong>
+        <span class="kpi-sub">点击数值可回查原文证据</span>
+      </div>
+    </section>
+
+    <!-- 模块导航标签 -->
+    <nav class="tab-nav" role="tablist" aria-label="核心功能模块">
+      <button id="tabbtn-extract" class="tab-btn active" data-tab="extract" role="tab" aria-selected="true" aria-controls="tab-extract">
+        1. AI 文献数据提取
+      </button>
+      <button id="tabbtn-database" class="tab-btn" data-tab="database" role="tab" aria-selected="false" aria-controls="tab-database">
+        2. 结构化实验数据库 <span id="navDbCount" class="tab-badge">0</span>
+      </button>
+      <button id="tabbtn-compare" class="tab-btn" data-tab="compare" role="tab" aria-selected="false" aria-controls="tab-compare">
+        3. 交互式可视化与对比 <span id="navCompareCount" class="tab-badge">0</span>
+      </button>
+      <button id="tabbtn-predict" class="tab-btn" data-tab="predict" role="tab" aria-selected="false" aria-controls="tab-predict">
+        4. 构效预测与实验推荐
+      </button>
+    </nav>
+
+    <!-- 模块 1：AI 文献数据提取 -->
+    <section id="tab-extract" class="tab-panel active" role="tabpanel" aria-labelledby="tabbtn-extract">
+      <!-- 首页突出双入口 -->
+      <div class="entry-hero" id="dropZoneUpload">
+        <button type="button" id="btnHeroSample" class="entry-card entry-card-primary">
+          <span class="entry-icon" aria-hidden="true">🧪</span>
+          <span class="entry-body">
+            <strong>用一段示例提取实验数据</strong>
+            <small>一键载入代表性摘要，同屏查看高亮原句、提取结果与待校对项</small>
+          </span>
+        </button>
+        <label class="entry-card entry-card-upload" for="fileUploadPaper">
+          <span class="entry-icon" aria-hidden="true">📄</span>
+          <span class="entry-body">
+            <strong>上传我的论文（PDF / TXT / MD）</strong>
+            <small id="uploadFileName">支持点击选择或拖拽文本型 PDF 论文（本地离线解析前 8 页，不上传服务器）</small>
+          </span>
+          <input id="fileUploadPaper" type="file" accept=".pdf,.txt,.md" hidden />
+        </label>
+      </div>
+
+      <div class="grid-2 extract-workspace">
+        <!-- 左侧：原文与候选原句溯源 -->
+        <div class="card">
+          <div class="card-header compact">
+            <div>
+              <h2>文献段落与原句溯源</h2>
+              <p class="card-desc">点击任一示例即刻提取；含多催化剂或多电位时自动分列候选避免拼接</p>
+            </div>
+          </div>
+
+          <div class="sample-pills" id="samplePills"></div>
+
+          <!-- 原文高亮溯源与多候选选择器（紧邻展示，确保与右侧表单处于同一视口） -->
+          <div id="candidateSelectorBox" class="candidate-box hidden" role="region" aria-label="多组候选实验选择"></div>
+
+          <div id="highlightBox" class="highlight-box hidden">
+            <div class="highlight-header">
+              <span>🔍 原文关键字段溯源高亮 <small class="muted">（点击高亮词定位右侧字段）</small></span>
+              <span id="confidenceBadge" class="badge badge-success">核心字段 6 / 6</span>
+            </div>
+            <p id="highlightedText" class="highlighted-text"></p>
+          </div>
+
+          <div class="form-grid mt-10">
+            <div class="form-group">
+              <label for="paperSourceInput">文献来源 / 期刊年份（可选）</label>
+              <input id="paperSourceInput" type="text" class="input" placeholder="未填将标记为“待补充”" />
+            </div>
+            <div class="form-group">
+              <label for="paperLocationInput">页码 / 图表号（可选）</label>
+              <input id="paperLocationInput" type="text" class="input" placeholder="如：p. 3, Fig. 2b, Table S1" />
+            </div>
+          </div>
+
+          <div class="form-group mt-8">
+            <label for="paperTextInput">文献原文内容</label>
+            <textarea id="paperTextInput" class="textarea" rows="5" placeholder="粘贴包含催化剂名称、电解液、工作电位 (V vs. RHE)、法拉第效率 (FE)、氨产率或稳定性的中英文段落..."></textarea>
+          </div>
+
+          <div class="action-row">
+            <button id="btnExtractLocal" class="btn btn-primary">⚡ 本地智能提取（离线）</button>
+            <button id="btnExtractLLM" class="btn btn-secondary">🤖 调用大模型 API 提取</button>
+            <button id="btnClearInput" class="btn btn-ghost">清空</button>
+          </div>
+          <p id="llmExtractDisclosure" class="llm-disclosure">本地提取全程在浏览器内完成；点击「调用大模型 API 提取」时会将当前段落发送至你配置的第三方服务（当前未配置）。</p>
+
+          <div id="extractStatus" class="status-banner hidden" role="status"></div>
+        </div>
+
+        <!-- 右侧：结构化提取结果校对与入库 -->
+        <div class="card">
+          <div class="card-header compact">
+            <div>
+              <h2>结构化结果与人工校对</h2>
+              <p class="card-desc">未提及指标留空即保存为“未报告”（与实测 0 区分）；人工改动的数值自动标注“人工校对”并保留原始提取值</p>
+            </div>
+          </div>
+
+          <div id="reviewFields" class="review-summary hidden" role="status"></div>
+          <div id="reviewSummary" class="review-summary review-note hidden" role="status"></div>
+          <div id="physChemCheckBox" class="physchem-box hidden" role="status"></div>
+          <div id="dualChannelDiffBox" class="dual-diff-box hidden" role="region" aria-label="双通道一致性比对"></div>
+
+          <form id="extractedForm" class="form-grid">
+            <div class="form-group span-2">
+              <label for="extCatalyst">催化剂名称 <span class="req-mark">*</span></label>
+              <input id="extCatalyst" type="text" class="input" required placeholder="例如：Cu/Co(OH)2 Nanosheets" />
+            </div>
+            <div class="form-group">
+              <label for="extMetal">活性金属中心</label>
+              <input id="extMetal" type="text" class="input" placeholder="未报告（如 Cu-Co / Ru）" />
+            </div>
+            <div class="form-group">
+              <label for="extCategory">催化剂类型</label>
+              <input id="extCategory" type="text" class="input" placeholder="未注明（如 串联双金属）" />
+            </div>
+            <div class="form-group span-2">
+              <label for="extElectrolyte">电解液与硝酸盐体系</label>
+              <input id="extElectrolyte" type="text" class="input" placeholder="未报告（如 1.0 M KOH + 0.1 M KNO3）" />
+            </div>
+            <div class="form-group">
+              <label for="extPhType">介质酸碱性</label>
+              <select id="extPhType" class="input">
+                <option value="未注明">未注明</option>
+                <option value="碱性 (Alkaline)">碱性 (Alkaline)</option>
+                <option value="中性 (Neutral)">中性 (Neutral)</option>
+                <option value="酸性 (Acidic)">酸性 (Acidic)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="extPotential">工作电位 (V vs. RHE)</label>
+              <div class="input-with-btn">
+                <input id="extPotential" type="number" step="any" class="input" placeholder="未报告" />
+                <button type="button" id="btnToggleRHE" class="btn btn-outline btn-sm" title="Ag/AgCl、SCE、Hg/HgO 参比电极换算至 RHE">RHE换算</button>
+              </div>
+            </div>
+            <div id="rheConverterBox" class="converter-box span-2 hidden">
+              <span class="cat-sub"><strong>参比电极电位标准化换算</strong>（25 °C 能斯特方程：E<sub>RHE</sub> = E<sub>实测</sub> + E°<sub>参比</sub> + 0.05916 × pH）：</span>
+              <div class="converter-row">
+                <input id="rheInputPot" type="number" step="any" class="input input-sm" placeholder="实测电位 (V)" />
+                <select id="rheRefType" class="input input-sm">
+                  <option value="Ag/AgCl (饱和 KCl)">vs. Ag/AgCl (饱和 KCl, +0.197 V)</option>
+                  <option value="Ag/AgCl (3.0 M KCl)">vs. Ag/AgCl (3.0 M KCl, +0.210 V)</option>
+                  <option value="SCE (饱和甘汞电极)">vs. SCE (饱和甘汞, +0.241 V)</option>
+                  <option value="Hg/HgO (1.0 M KOH)">vs. Hg/HgO (1.0 M KOH, +0.098 V)</option>
+                </select>
+                <input id="rheInputPh" type="number" step="any" class="input input-sm" placeholder="溶液 pH (如 14 / 7)" />
+                <button type="button" id="btnApplyRHE" class="btn btn-primary btn-sm">折算并填入</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="extFE">法拉第效率 FE_NH3 (%)</label>
+              <input id="extFE" type="number" step="any" min="0" max="100" class="input" placeholder="未报告" />
+            </div>
+            <div class="form-group">
+              <label for="extYield">面积归一化氨产率 (mg h⁻¹ cm⁻²)</label>
+              <div class="input-with-btn">
+                <input id="extYield" type="number" step="any" min="0" class="input" placeholder="未报告 / 待折算" />
+                <button type="button" id="btnToggleConverter" class="btn btn-outline btn-sm" title="多基准氨产率单位换算">换算</button>
+              </div>
+              <span id="extYieldBasisHint" class="field-hint"></span>
+            </div>
+            <div id="unitConverterBox" class="converter-box span-2 hidden">
+              <span class="cat-sub"><strong>NH₃ 产率单位换算</strong>（保留有效数字；质量归一化单位缺少负载量时将保留原单位，不直接充当面积产率）：</span>
+              <div class="converter-row">
+                <input id="convInputVal" type="number" step="any" min="0" class="input input-sm" placeholder="原文产率数值" />
+                <select id="convFromUnit" class="input input-sm">
+                  <option value="mg h⁻¹ cm⁻²">mg h⁻¹ cm⁻²（面积毫克）</option>
+                  <option value="μg h⁻¹ cm⁻²">μg h⁻¹ cm⁻²（面积微克）</option>
+                  <option value="mmol h⁻¹ cm⁻²">mmol h⁻¹ cm⁻²（面积毫摩尔）</option>
+                  <option value="μmol h⁻¹ cm⁻²">μmol h⁻¹ cm⁻²（面积微摩尔）</option>
+                  <option value="mg h⁻¹ mg_cat⁻¹">mg h⁻¹ mg_cat⁻¹（质量毫克）</option>
+                  <option value="mmol h⁻¹ g_cat⁻¹">mmol h⁻¹ g_cat⁻¹（质量毫摩尔）</option>
+                  <option value="μg h⁻¹ mg_cat⁻¹">μg h⁻¹ mg_cat⁻¹（质量微克）</option>
+                </select>
+                <input id="convLoadingVal" type="number" step="any" min="0" class="input input-sm hidden" placeholder="催化剂负载量 mg cm⁻²" />
+                <button type="button" id="btnApplyConvert" class="btn btn-primary btn-sm">折算 / 保存原单位</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="extStability">循环稳定性 (h)</label>
+              <input id="extStability" type="number" step="any" min="0" class="input" placeholder="未报告" />
+            </div>
+            <div class="form-group">
+              <label for="extPrecious">是否含贵金属</label>
+              <select id="extPrecious" class="input">
+                <option value="">未报告</option>
+                <option value="false">否（非贵金属）</option>
+                <option value="true">是（含 Ru/Pd/Pt/Ag 等）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="extSource">文献来源</label>
+              <input id="extSource" type="text" class="input" placeholder="待补充" />
+            </div>
+            <div class="form-group">
+              <label for="extLocation">页码 / 表号 / 年份</label>
+              <div class="input-split">
+                <input id="extLocation" type="text" class="input" placeholder="页码/表号（待补充）" />
+                <input id="extYear" type="number" class="input input-year" placeholder="年份" />
+              </div>
+            </div>
+            <div class="form-group span-2">
+              <label for="extNotes">机理 / 条件备注</label>
+              <input id="extNotes" type="text" class="input" placeholder="简述催化位点机制或测试条件备注" />
+            </div>
+            <div class="action-row span-2">
+              <button type="submit" class="btn btn-success">✅ 确认并加入实验数据库</button>
+              <button type="button" id="btnAddAndCompare" class="btn btn-primary">📊 入库并立即加入对比</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模块 2：结构化实验数据库 -->
+    <section id="tab-database" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-database">
+      <div class="card">
+        <div class="card-header wrap">
+          <div>
+            <h2>结构化 eNO3RR 实验数据集</h2>
+            <p class="card-desc">缺失指标显示“未报告”且排序时不参与排名；CSV/JSON 导入先做预检校验并默认安全合并，保护已有记录</p>
+          </div>
+          <div class="action-row">
+            <button id="btnAddManual" class="btn btn-primary btn-sm">➕ 手动新增</button>
+            <button id="btnExportCSV" class="btn btn-outline btn-sm">导出 CSV</button>
+            <button id="btnExportJSON" class="btn btn-outline btn-sm">导出 JSON</button>
+            <label class="btn btn-outline btn-sm file-btn">
+              📥 安全导入 JSON/CSV
+              <input id="fileImportJSON" type="file" accept=".json,.csv" hidden />
+            </label>
+            <button id="btnResetData" class="btn btn-ghost btn-sm">恢复预置数据</button>
+          </div>
+        </div>
+
+        <!-- 筛选条 -->
+        <div class="filter-bar">
+          <input aria-label="搜索实验记录" id="filterSearch" type="text" class="input" placeholder="搜索催化剂、金属、电解液、文献或机理关键词..." />
+          <select aria-label="酸碱体系" id="filterPh" class="input">
+            <option value="all">全部酸碱体系</option>
+            <option value="碱性 (Alkaline)">碱性 (Alkaline)</option>
+            <option value="中性 (Neutral)">中性 (Neutral)</option>
+            <option value="酸性 (Acidic)">酸性 (Acidic)</option>
+            <option value="未注明">未注明</option>
+          </select>
+          <select aria-label="金属类型" id="filterMetalType" class="input">
+            <option value="all">全部金属类型</option>
+            <option value="non-precious">仅非贵金属</option>
+            <option value="precious">含贵金属 (Ru/Pd/Ag 等)</option>
+            <option value="tandem">双金属/串联体系</option>
+          </select>
+          <div class="range-filter">
+            <label for="filterMinFE">最低 FE: <strong id="filterMinFELabel">0%</strong></label>
+            <input id="filterMinFE" type="range" min="0" max="100" value="0" />
+          </div>
+        </div>
+
+        <div class="results-toolbar">
+          <span id="filterCount" role="status"></span>
+          <div class="action-row">
+            <button id="clearFilters" class="btn btn-ghost btn-sm">清除筛选</button>
+            <button id="viewSelection" class="btn btn-primary btn-sm">查看对比</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width: 44px;">对比</th>
+                <th>催化剂名称</th>
+                <th>金属/类型</th>
+                <th>电解液体系</th>
+                <th>电位 (V vs. RHE) <button type="button" class="sort-btn" data-sort="potential" title="按工作电位排序（未报告排末位）">⇅</button></th>
+                <th>FE_NH3 (%) <button type="button" class="sort-btn" data-sort="fe" title="按法拉第效率排序（未报告排末位）">⇅</button></th>
+                <th>氨产率 <button type="button" class="sort-btn" data-sort="yieldRate" title="按面积归一化氨产率排序（未报告/质量基准排末位）">⇅</button></th>
+                <th>稳定性 (h) <button type="button" class="sort-btn" data-sort="stability" title="按稳定性排序（未报告排末位）">⇅</button></th>
+                <th>综合分 <button type="button" class="sort-btn" data-sort="score" title="按五维综合评分排序（数据不足排末位）">⇅</button></th>
+                <th>来源</th>
+                <th style="width: 120px;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="dbTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模块 3：多维交互式可视化与对比 -->
+    <section id="tab-compare" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-compare">
+      <!-- 对比篮栏 -->
+      <div class="card basket-bar">
+        <div class="basket-left">
+          <span class="basket-title">当前对比篮：</span>
+          <div id="compareBasketChips" class="chip-list"></div>
+        </div>
+        <div class="action-row">
+          <button id="btnQuickSelectTop" class="btn btn-outline btn-sm" title="在五维指标齐全的记录中按当前权重选出前 4 名">🏆 一键选 Top 4</button>
+          <button id="btnClearBasket" class="btn btn-ghost btn-sm">清空对比篮</button>
+        </div>
+      </div>
+
+      <div class="card comparison-card">
+        <div class="card-header wrap">
+          <div>
+            <h2>实验条件与核心性能对照矩阵</h2>
+            <p class="card-desc"><strong>点击表内电位、FE、氨产率或稳定性数值</strong>即可查看对应原文证据、来源定位与人工校对记录</p>
+          </div>
+          <div class="action-row">
+            <button id="btnCopyMatrixMd" class="btn btn-outline btn-sm">📋 复制 Markdown 对比表</button>
+            <button id="btnDownloadReportMd" class="btn btn-outline btn-sm">⬇ 下载完整报告 (.md)</button>
+          </div>
+        </div>
+        <div id="matrixConditionWarning" class="cond-alert hidden"></div>
+        <div id="comparisonMatrix" class="table-wrap" tabindex="0" role="region" aria-label="所选催化剂的实验数据"></div>
+      </div>
+
+      <div class="grid-2">
+        <!-- 主散点图 + Pareto 前沿 -->
+        <div class="card">
+          <div class="card-header wrap">
+            <div>
+              <h2>全数据集性能分布与 Pareto 前沿</h2>
+              <p id="scatterSubDesc" class="card-desc">气泡大小反映运行稳定性，<strong>直接点击气泡</strong>即可加入或移出对比篮</p>
+            </div>
+            <div class="chart-controls">
+              <select id="scatterXMode" class="input input-sm" aria-label="散点图横轴指标">
+                <option value="potential">X 轴：工作电位 (V vs. RHE)</option>
+                <option value="yieldRate">X 轴：面积氨产率 (mg h⁻¹ cm⁻²)</option>
+              </select>
+              <label class="checkbox-inline">
+                <input id="togglePareto" type="checkbox" checked /> 显示 Pareto 前沿
+              </label>
+              <button type="button" class="btn btn-outline btn-sm" data-export-chart="scatterCanvas" data-export-name="eNO3RR_Pareto_Scatter.png">⬇ 导出 PNG</button>
+            </div>
+          </div>
+          <div class="chart-box">
+            <canvas id="scatterCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- 5 维归一化雷达图 + 自定义权重面板 -->
+        <div class="card">
+          <div class="card-header wrap">
+            <div>
+              <h2>选中催化剂五维归一化雷达图</h2>
+              <p id="radarWeightDesc" class="card-desc">权重：FE 30% · 氨产率 25% · 工作电位 20% · 稳定性 15% · 非贵金属成本 10%</p>
+            </div>
+            <div class="action-row">
+              <button type="button" id="btnToggleWeights" class="btn btn-outline btn-sm">⚖️ 评价权重调节</button>
+              <button type="button" class="btn btn-outline btn-sm" data-export-chart="radarCanvas" data-export-name="eNO3RR_Radar_Compare.png">⬇ 导出 PNG</button>
+            </div>
+          </div>
+
+          <div id="weightTunerPanel" class="weight-panel hidden">
+            <div class="weight-presets">
+              <span class="cat-sub"><strong>场景预设：</strong></span>
+              <button type="button" class="sample-pill" data-weight-preset="balanced">均衡评价（默认）</button>
+              <button type="button" class="sample-pill" data-weight-preset="industrial">工业绿氨高产率优先</button>
+              <button type="button" class="sample-pill" data-weight-preset="wastewater">废水脱氮低成本优先</button>
+            </div>
+            <div class="weight-sliders">
+              <label>FE 选择性 <strong id="wValFe">30%</strong><input type="range" min="0" max="100" value="30" data-weight-key="fe" /></label>
+              <label>氨产率 <strong id="wValYield">25%</strong><input type="range" min="0" max="100" value="25" data-weight-key="yield" /></label>
+              <label>工作电位 <strong id="wValPot">20%</strong><input type="range" min="0" max="100" value="20" data-weight-key="potential" /></label>
+              <label>稳定性 <strong id="wValStab">15%</strong><input type="range" min="0" max="100" value="15" data-weight-key="stability" /></label>
+              <label>非贵金属成本 <strong id="wValCost">10%</strong><input type="range" min="0" max="100" value="10" data-weight-key="cost" /></label>
+            </div>
+          </div>
+
+          <div class="chart-box">
+            <canvas id="radarCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2 mt-16">
+        <!-- 金属体系统计柱状图 -->
+        <div class="card">
+          <div class="card-header wrap">
+            <div>
+              <h2>不同活性金属体系平均性能统计</h2>
+              <p class="card-desc">仅统计各体系内已报告对应指标（面积产率）的实验记录</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" data-export-chart="groupCanvas" data-export-name="eNO3RR_Metal_Group.png">⬇ 导出 PNG</button>
+          </div>
+          <div class="chart-box">
+            <canvas id="groupCanvas"></canvas>
+          </div>
+        </div>
+
+        <!-- AI 智能对比分析报告 -->
+        <div class="card">
+          <div class="card-header wrap">
+            <div>
+              <h2>对比分析报告与构效关系洞察</h2>
+              <p class="card-desc">基于可核查实验指标生成分析，明确标注采用的综合分权重与跨工况比较限制</p>
+            </div>
+            <div class="action-row">
+              <button id="btnAnalyzeLocal" class="btn btn-primary btn-sm">⚡ 生成本地报告</button>
+              <button id="btnAnalyzeLLM" class="btn btn-secondary btn-sm">🤖 LLM 深度分析</button>
+              <button id="btnCopyReportText" class="btn btn-outline btn-sm" title="复制报告文本">📋 复制</button>
+            </div>
+          </div>
+          <p id="llmAnalyzeDisclosure" class="llm-disclosure">「生成本地报告」离线运行；点击「LLM 深度分析」时会将所选记录摘要发送至你配置的第三方服务（当前未配置）。</p>
+          <div id="aiReportContent" class="ai-report-container"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 模块 4：构效核回归预测与实验条件推荐 -->
+    <section id="tab-predict" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-predict">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>目标催化体系与反应工况设定</h2>
+              <p class="card-desc">基于本地已入库完整样本的多维物理化学描述符与各向异性高斯核回归模型，估计性能响应并推荐测试电位窗口</p>
+            </div>
+          </div>
+
+          <div class="sample-pills" id="predQuickPresets">
+            <button type="button" class="sample-pill active" data-pred-metal="Cu-Co" data-pred-cat="串联双金属 (Tandem)" data-pred-ph="碱性 (Alkaline)" data-pred-conc="0.1" data-pred-pot="-0.32">碱性 Cu-Co 串联体系</button>
+            <button type="button" class="sample-pill" data-pred-metal="Fe-Cu" data-pred-cat="双原子催化剂 (DAC)" data-pred-ph="中性 (Neutral)" data-pred-conc="0.1" data-pred-pot="-0.55">中性 Fe-Cu 双原子</button>
+            <button type="button" class="sample-pill" data-pred-metal="Cu-Bi" data-pred-cat="合金催化剂 (Alloy)" data-pred-ph="酸性 (Acidic)" data-pred-conc="0.1" data-pred-pot="-0.55">酸性抑析氢 Cu-Bi 合金</button>
+            <button type="button" class="sample-pill" data-pred-metal="Cu-Ru" data-pred-cat="串联双金属 (Tandem)" data-pred-ph="碱性 (Alkaline)" data-pred-conc="0.5" data-pred-pot="-0.22">高浓度碱性 Cu-Ru</button>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="predMetal">目标活性金属中心</label>
+              <input id="predMetal" type="text" class="input" value="Cu-Co" placeholder="如 Cu-Co, Fe-Mo, Cu, Ru" />
+            </div>
+            <div class="form-group">
+              <label for="predCategory">结构 / 协同构型</label>
+              <select id="predCategory" class="input">
+                <option value="串联双金属 (Tandem)">串联双金属 (Tandem)</option>
+                <option value="异质结/串联 (Tandem)">异质结/串联 (Tandem)</option>
+                <option value="双原子催化剂 (DAC)">双原子催化剂 (DAC)</option>
+                <option value="单原子催化剂 (SAC)">单原子催化剂 (SAC)</option>
+                <option value="合金催化剂 (Alloy)">合金催化剂 (Alloy)</option>
+                <option value="纳米多孔金属">纳米多孔金属</option>
+                <option value="缺陷氧化物 (Oxide)">缺陷氧化物 (Oxide)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="predPhType">反应介质酸碱性</label>
+              <select id="predPhType" class="input">
+                <option value="碱性 (Alkaline)">碱性 (Alkaline)</option>
+                <option value="中性 (Neutral)">中性 (Neutral)</option>
+                <option value="酸性 (Acidic)">酸性 (Acidic)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="predNitrateM">底物硝酸根浓度</label>
+              <select id="predNitrateM" class="input">
+                <option value="1.0">1.0 M NO₃⁻（高浓合成绿氨工况）</option>
+                <option value="0.5">0.5 M NO₃⁻（中高浓度工况）</option>
+                <option value="0.1" selected>0.1 M NO₃⁻（标准实验室工况）</option>
+                <option value="0.01">10 mM / ~140 ppm NO₃⁻-N（工业废水）</option>
+                <option value="0.0036">3.6 mM / ~50 ppm NO₃⁻-N（低浓地下水）</option>
+              </select>
+            </div>
+            <div class="form-group span-2">
+              <label for="predPotential">外加阴极工作电位：<strong id="predPotLabel" class="text-primary">-0.32 V vs. RHE</strong></label>
+              <input id="predPotential" type="range" min="-0.90" max="-0.12" step="0.01" value="-0.32" />
+            </div>
+            <div class="action-row span-2">
+              <button type="button" id="btnRunPredict" class="btn btn-primary">🔮 更新构效核回归估计</button>
+            </div>
+          </div>
+
+          <p class="llm-disclosure mt-10">
+            说明：预测结果由当前浏览器数据库中的完整实验记录经核距离加权计算生成（非实测值），仅用于辅助缩小实验摸索区间；缺失关键指标的记录自动排除在训练集之外。
+          </p>
+        </div>
+
+        <div class="card">
+          <div class="card-header wrap">
+            <div>
+              <h2>核回归性能估计与推荐电位窗口</h2>
+              <p class="card-desc">同步输出加权波动范围（±σ）、推算氨分电流密度与有效支撑样本量 N<sub>eff</sub></p>
+            </div>
+            <span id="predConfidenceBadge" class="badge badge-info">就绪</span>
+          </div>
+          <div id="predSummaryCards" class="pred-kpi-grid"></div>
+          <div class="chart-box" style="height: 255px; margin-top: 12px;">
+            <canvas id="predictSweepCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt-16">
+        <div class="card-header wrap">
+          <div>
+            <h2>可解释相似文献权重归因（Top-4 参考先例）</h2>
+            <p class="card-desc">透明展示本次估计所依据的最相近实测记录及其核权重占比，可一键加入对比篮核查原句</p>
+          </div>
+        </div>
+        <div id="predNeighborsWrap" class="table-wrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>NO3RR-AI Lab · 纯前端静态架构，支持直接双击 <code>index.html</code> 离线运行 · 内置开源组件遵循 MIT (Chart.js) 与 Apache-2.0 (PDF.js) 许可（详见 <code>./vendor/</code>）</p>
+  </footer>
+
+  <!-- 原文证据回查弹窗 -->
+  <div id="evidenceModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="evidenceModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="evidenceModalTitle">原文证据与校对溯源</h3>
+        <button id="btnCloseEvidenceModal" class="btn-icon" aria-label="关闭">✕</button>
+      </div>
+      <div id="evidenceModalBody" class="evidence-body"></div>
+      <div class="action-row mt-12">
+        <button type="button" id="btnEditFromEvidence" class="btn btn-outline btn-sm">✏️ 编辑此记录</button>
+        <button type="button" id="btnCloseEvidenceBtn" class="btn btn-primary btn-sm">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CSV / JSON 导入预检与合并确认弹窗 -->
+  <div id="importModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3 id="importModalTitle">导入数据预检结果</h3>
+        <button id="btnCloseImportModal" class="btn-icon" aria-label="关闭">✕</button>
+      </div>
+      <div id="importSummaryBox"></div>
+      <div id="importModeSection" class="import-mode-box hidden">
+        <label class="radio-row">
+          <input type="radio" name="importMode" value="merge" checked />
+          <span><strong>安全合并（默认推荐）</strong>：保留当前浏览器中的已有记录与对比篮，仅追加本次新增合法记录并自动跳过重复项</span>
+        </label>
+        <label class="radio-row">
+          <input type="radio" name="importMode" value="replace" />
+          <span><strong>整库替换</strong>：清空当前数据库与对比篮，仅保留本次导入文件中的记录</span>
+        </label>
+        <label id="replaceConfirmRow" class="checkbox-inline replace-confirm hidden">
+          <input id="chkConfirmReplaceAll" type="checkbox" />
+          <span>我已确认备份现有数据，同意清空当前数据库并执行整库替换</span>
+        </label>
+      </div>
+      <div class="action-row mt-12">
+        <button type="button" id="btnConfirmImport" class="btn btn-primary">确认导入</button>
+        <button type="button" id="btnCancelImport" class="btn btn-ghost">取消（保持原库不变）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LLM API 配置弹窗（默认仅当前会话保存） -->
+  <div id="apiModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="apiModalTitle">配置大语言模型 API（可选）</h3>
+        <button id="btnCloseApiModal" class="btn-icon" aria-label="关闭">✕</button>
+      </div>
+      <p class="card-desc">
+        支持兼容 OpenAI Chat Completions 格式的接口。<strong>API Key 默认仅保存在当前浏览器会话（关闭标签页即清除）</strong>，如需长期记住请主动勾选下方选项。
+      </p>
+      <div class="sample-pills mt-8" id="apiPresetPills">
+        <button type="button" class="sample-pill" data-api-url="https://api.deepseek.com/v1" data-api-model="deepseek-chat">DeepSeek</button>
+        <button type="button" class="sample-pill" data-api-url="https://dashscope.aliyuncs.com/compatible-mode/v1" data-api-model="qwen-plus">通义千问 Qwen</button>
+        <button type="button" class="sample-pill" data-api-url="https://open.bigmodel.cn/api/paas/v4" data-api-model="glm-4-flash">智谱 GLM</button>
+        <button type="button" class="sample-pill" data-api-url="https://api.moonshot.cn/v1" data-api-model="moonshot-v1-8k">Kimi</button>
+        <button type="button" class="sample-pill" data-api-url="https://api.openai.com/v1" data-api-model="gpt-4o-mini">OpenAI</button>
+      </div>
+      <div class="form-group">
+        <label for="apiBaseUrl">API Base URL（点击 LLM 按钮时文本将发送至此地址）</label>
+        <input id="apiBaseUrl" type="text" class="input" placeholder="https://api.deepseek.com/v1" />
+      </div>
+      <div class="form-group">
+        <label for="apiModel">模型名称 (Model)</label>
+        <input id="apiModel" type="text" class="input" placeholder="deepseek-chat / qwen-plus / gpt-4o-mini" />
+      </div>
+      <div class="form-group">
+        <label for="apiKey">API Key</label>
+        <input id="apiKey" type="password" class="input" autocomplete="off" placeholder="sk-..." />
+      </div>
+      <label class="checkbox-inline mb-10">
+        <input id="chkRememberApiKey" type="checkbox" />
+        <span>在本机浏览器长期保存 API Key（写入 <code>localStorage</code>，公共设备请勿勾选）</span>
+      </label>
+      <div id="apiTestStatus" class="status-banner hidden"></div>
+      <div class="action-row mt-8">
+        <button id="btnSaveApiConfig" class="btn btn-primary">应用配置</button>
+        <button id="btnTestApiConfig" class="btn btn-outline">🔌 测试连接</button>
+        <button id="btnClearApiConfig" class="btn btn-ghost">清除配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 数据库条目编辑/新增弹窗 -->
+  <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3 id="editModalTitle">编辑实验数据条目</h3>
+        <button id="btnCloseEditModal" class="btn-icon" aria-label="关闭">✕</button>
+      </div>
+      <p class="card-desc mb-10">未报告指标请留空（保存为缺失值，与实测 0 区分）；修改提取过的数值会自动记录“人工校对”并保留原始提取值。</p>
+      <form id="editRecordForm" class="form-grid">
+        <input id="editId" type="hidden" />
+        <div class="form-group span-2">
+          <label for="editCatalyst">催化剂名称 <span class="req-mark">*</span></label>
+          <input id="editCatalyst" type="text" class="input" required />
+        </div>
+        <div class="form-group">
+          <label for="editMetal">活性金属中心</label>
+          <input id="editMetal" type="text" class="input" placeholder="未报告" />
+        </div>
+        <div class="form-group">
+          <label for="editCategory">催化剂类型</label>
+          <input id="editCategory" type="text" class="input" placeholder="未注明" />
+        </div>
+        <div class="form-group span-2">
+          <label for="editElectrolyte">电解液与硝酸盐体系</label>
+          <input id="editElectrolyte" type="text" class="input" placeholder="未报告" />
+        </div>
+        <div class="form-group">
+          <label for="editPhType">介质酸碱性</label>
+          <select id="editPhType" class="input">
+            <option value="未注明">未注明</option>
+            <option value="碱性 (Alkaline)">碱性 (Alkaline)</option>
+            <option value="中性 (Neutral)">中性 (Neutral)</option>
+            <option value="酸性 (Acidic)">酸性 (Acidic)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="editPotential">工作电位 (V vs. RHE)</label>
+          <input id="editPotential" type="number" step="any" class="input" placeholder="未报告" />
+        </div>
+        <div class="form-group">
+          <label for="editFE">法拉第效率 FE_NH3 (%)</label>
+          <input id="editFE" type="number" step="any" min="0" max="100" class="input" placeholder="未报告" />
+        </div>
+        <div class="form-group">
+          <label for="editYield">面积归一化氨产率 (mg h⁻¹ cm⁻²)</label>
+          <input id="editYield" type="number" step="any" min="0" class="input" placeholder="未报告 / 质量基准未折算" />
+          <span id="editYieldRawHint" class="field-hint"></span>
+        </div>
+        <div class="form-group">
+          <label for="editStability">循环稳定性 (h)</label>
+          <input id="editStability" type="number" step="any" min="0" class="input" placeholder="未报告" />
+        </div>
+        <div class="form-group">
+          <label for="editPrecious">是否含贵金属</label>
+          <select id="editPrecious" class="input">
+            <option value="">未报告</option>
+            <option value="false">否（非贵金属）</option>
+            <option value="true">是（含 Ru/Pd/Pt/Ag 等）</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="editSource">文献来源</label>
+          <input id="editSource" type="text" class="input" placeholder="待补充" />
+        </div>
+        <div class="form-group">
+          <label for="editLocation">页码 / 表号 / 年份</label>
+          <div class="input-split">
+            <input id="editLocation" type="text" class="input" placeholder="页码/表号（待补充）" />
+            <input id="editYear" type="number" class="input input-year" placeholder="年份" />
+          </div>
+        </div>
+        <div class="form-group span-2">
+          <label for="editNotes">机理 / 条件备注</label>
+          <textarea id="editNotes" class="textarea" rows="2"></textarea>
+        </div>
+        <div class="action-row span-2">
+          <button type="submit" class="btn btn-primary">💾 保存记录</button>
+          <button type="button" id="btnCancelEdit" class="btn btn-ghost">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 全局轻提示容器 -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="./js/data.js"></script>
+  <script src="./js/extractor.js"></script>
+  <script src="./js/validator.js"></script>
+  <script src="./js/charts.js"></script>
+  <script src="./js/analyzer.js"></script>
+  <script src="./js/predictor.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
