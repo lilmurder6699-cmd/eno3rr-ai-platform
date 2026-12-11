@@ -301,10 +301,5 @@ window.ENO3RR_SAMPLE_PAPERS = [
     title: '示例 4：酸性介质 Cu-Sn 合金（中文实验段）',
     source: '催化学报 2025',
     text: `在 0.5 M H2SO4 + 0.2 M KNO3 酸性电解液体系中测试了 Cu-Sn 纳米合金催化剂（Cu3Sn Alloy）的电催化硝酸盐还原性能。在 -0.52 V vs. RHE 条件下，氨的法拉第效率达到 92.4%，氨产率为 16.2 mg h-1 cm-2，连续电解 50 h 后法拉第效率仍保持在 90% 以上，Sn 的引入有效抑制了强酸性条件下的析氢竞争反应。`
-  },
-  {
-    title: '示例 5：摩尔产率自动折算与括号电位（英文实验段）',
-    source: 'ACS Catal. 2025',
-    text: `A dual-site Cu-ZnO heterostructure nanosheet catalyst (Cu/ZnO NSs) with a catalyst loading of 0.5 mg cm-2 was evaluated in 0.5 M K2SO4 + 0.1 M KNO3 neutral electrolyte. At -0.58 V (vs. RHE), FENH3 reached 95.4% accompanied by a high NH3 yield rate of 1.12 mmol NH3 h-1 cm-2 and stable electrolysis for 64 h. Operando FTIR and DFT studies show that ZnO accelerates NO3- adsorption while Cu facilitates *NO2-to-NH3 hydrogenation.`
   }
 ];
